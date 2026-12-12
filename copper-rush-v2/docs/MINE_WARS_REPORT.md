@@ -184,7 +184,7 @@ Toate au trecut. Simulatorul de balans a verificat-o și în fiecare din cele 40
 - La final rămân în vene ~480 din 6.000, deci aproape tot pot-ul ajunge în joc.
 - Simularea rulează cu ~0,4 ms pe pas, adică un meci de 12 minute în ~18 secunde.
 
-SIDE_CHECK_PLACEHOLDER
+**Albastru contra Roșu.** În cele 40 de meciuri amestecate, Roșu a câștigat 60% și Albastru 37,5%. Am verificat dacă harta favorizează o parte. Am rulat încă 29 de meciuri în care ambele echipe au exact aceleași profesii și comportamente. Rezultatul: Albastru 13, Roșu 15, egal 1. Diferența e în limita întâmplării, deci harta pare corectă. Merită însă reverificată cu mai multe meciuri, după orice schimbare de hartă.
 
 ## Unde sunt lucrurile
 - **Jocul:** `copper-rush-v2/play.html`.
