@@ -148,3 +148,50 @@ test("royale mid-match screenshot (bots fighting, zone closing)", async ({ page 
   await page.screenshot({ path: `${SHOTS}/royale-midmatch-${info.project.name}.png` });
   expect(errors, errors.join("\n")).toEqual([]);
 });
+
+test("mine wars: menu → profession → play → shop → full match → results → play again", async ({ page }, info) => {
+  test.setTimeout(180_000);
+  const touch = info.project.name.startsWith("mobile");
+  const errors = watchConsole(page);
+  await boot(page, 4242);
+  await page.locator('.mode-card[data-mode="minewars"]').click();
+  await expect(page.locator(".prof-card")).toHaveCount(4);
+  await page.locator('.prof-card[data-prof="guard"]').click();
+  await expect(page.locator(".hud")).toBeVisible();
+  let s = await state(page);
+  expect(s.mode).toBe("minewars");
+  expect(s.prof).toBe("guard");
+  expect(s.inBase).toBe(true);
+  await page.evaluate(() => window.__CR.perfReset());
+  await move(page, "right", 700, touch);
+  if (touch) await page.locator(".tbtn-a").click(); else await page.keyboard.press("Space");
+  await move(page, "left", 500, touch);
+  await page.waitForTimeout(1200);
+  const p = await perf(page);
+  expect(p.fps).toBeGreaterThan(24);
+  // shop: opened from the base, paid from deposited copper, the price goes to the war chest
+  await page.evaluate(() => { window.__CR.grantDeposit(100); window.__CR.teleport(5.5, 17.5); });
+  await page.waitForTimeout(200);
+  if (touch) await page.locator(".tbtn-c").click(); else await page.keyboard.press("KeyE");
+  await expect(page.locator(".mw-shop")).toBeVisible();
+  await page.locator('[data-buy="pick"]').click();
+  s = await state(page);
+  expect(s.pickLvl).toBe(2);
+  expect(s.chest).toBeGreaterThanOrEqual(60);
+  if (touch) await page.locator(".mw-shop .close").click(); else await page.keyboard.press("KeyE");
+  await expect(page.locator(".mw-shop")).toBeHidden();
+  // the rest of the match, fast
+  await page.evaluate(() => window.__CR.fastForward(60 * 720));
+  await expect(page.locator(".results")).toBeVisible({ timeout: 15_000 });
+  s = await state(page);
+  expect(s.over).toBe(true);
+  expect(s.ledgerOk).toBe(true);
+  expect(s.chest).toBe(0);
+  await page.locator('.results [data-act="restart"]').click();
+  await page.waitForTimeout(500);
+  s = await state(page);
+  expect(s.screen).toBe("play");
+  expect(s.mode).toBe("minewars");
+  expect(s.tick).toBeLessThan(120);
+  expect(errors, errors.join("\n")).toEqual([]);
+});

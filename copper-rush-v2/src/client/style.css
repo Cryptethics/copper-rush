@@ -286,7 +286,7 @@ body.is-touch[data-mode="classic"] .hud-bottom { display: none; }
 body.is-touch .shop-chip { display: none; }
 
 /* shop panel (does not pause the game) */
-#ui > section.mw-shop { position: absolute; inset: auto; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(430px, calc(100% - 24px)); pointer-events: auto;
+#ui > section.mw-shop { position: absolute; inset: auto; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(430px, calc(100% - 24px)); pointer-events: auto; z-index: 30;
   background: var(--panel); border: 2px solid rgba(255, 210, 63, 0.45); border-radius: 16px; padding: 12px; box-shadow: 0 8px 0 #0c0604, 0 24px 50px rgba(0, 0, 0, 0.6); animation: pop 0.2s cubic-bezier(0.2, 1.4, 0.4, 1); }
 .shop-head { display: flex; align-items: baseline; gap: 10px; margin-bottom: 8px; }
 .shop-head b { font-family: var(--display); font-size: 24px; }
@@ -314,8 +314,8 @@ body.is-touch .shop-chip { display: none; }
 .mw-final { display: flex; justify-content: center; align-items: baseline; gap: 12px; font-family: var(--display); font-size: 18px; }
 .mw-final b { font-size: 34px; }
 .mw-final .vs { font-family: var(--pixel); font-size: 12px; color: var(--muted); }
-.chest-line { display: flex; align-items: center; justify-content: center; gap: 6px; color: #ffd23f; font-size: 14px; }
-.chest-line img { width: 26px; image-rendering: pixelated; }
+.chest-line { display: block; text-align: center; color: #ffd23f; font-size: 14px; line-height: 1.5; }
+.chest-line img { width: 26px; image-rendering: pixelated; vertical-align: middle; margin-right: 4px; }
 .mw-board li { grid-template-columns: 10px 22px 1fr auto auto auto !important; }
 .mw-board li img { width: 20px; image-rendering: pixelated; }
 .mw-board li.t0 { box-shadow: inset 3px 0 0 #4fc3ff; }
@@ -356,3 +356,8 @@ body.is-touch .shop-chip { display: none; }
   .mw-shop { max-height: calc(100% - 20px); overflow-y: auto; }
   .shop-item small { display: none; }
 }
+body.is-touch .keys-only { display: none; }
+body.is-touch[data-mode="minewars"] .hud-bottom .abil:not(.empty) { display: none; }
+@media (max-width: 560px) { body[data-mode="minewars"] .hud-side { top: calc(150px + var(--safe-t)); } }
+body.mw-shop-open .joy-zone { pointer-events: none; }
+.tbtn-b.long .tlabel { font-size: 10px; letter-spacing: -0.02em; }

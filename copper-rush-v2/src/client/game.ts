@@ -311,6 +311,7 @@ export class Game {
     for (const el of this.ui.querySelectorAll<HTMLElement>("[data-screen]")) el.hidden = !el.dataset.screen!.split(" ").includes(s);
     const shop = this.ui.querySelector<HTMLElement>("#mw-shop");
     if (shop) { if (s === "play") this.renderShop(); else shop.hidden = true; }
+    document.body.classList.toggle("mw-shop-open", s === "play" && this.shopOpen);
   }
 
   // =========================================================================
@@ -354,12 +355,12 @@ export class Game {
       <section class="overlay prof-pick" data-screen="prof">
         <div class="choose">
           <h2>Mine Wars · pick your profession</h2>
-          <p class="muted">3 vs 3 · 12 minutes · your team: you + 2 BOTs · <kbd>1</kbd>–<kbd>4</kbd></p>
+          <p class="muted">3 vs 3 · 12 minutes · your team: you + 2 BOTs<span class="keys-only"> · <kbd>1</kbd>–<kbd>4</kbd></span></p>
           <div class="cards cards-4" id="prof-cards"></div>
           <div class="row diff-row"><span class="muted">Bots:</span>
             <button class="chip" data-diff="easy">Easy</button><button class="chip" data-diff="normal">Normal</button><button class="chip" data-diff="hard">Hard</button>
           </div>
-          <button class="btn" data-act="menu">Back <kbd>Esc</kbd></button>
+          <button class="btn" data-act="back">Back <kbd>Esc</kbd></button>
         </div>
       </section>
 
@@ -401,7 +402,7 @@ export class Game {
         case "pause": this.togglePause(); break;
         case "resume": this.togglePause(); break;
         case "restart": this.restart(); break;
-        case "menu": this.showMenu(); break;
+        case "menu": case "back": this.showMenu(); break;
         case "music": audio.setMusic(!audio.musicOn); this.syncToggles(); break;
         case "sfx": audio.setSfx(!audio.sfxOn); this.syncToggles(); break;
         case "prof": this.showProfPick(); break;
@@ -615,7 +616,9 @@ export class Game {
     const el = document.getElementById("mw-shop");
     if (!el) return;
     const s = this.sim;
-    if (!s || s.mode !== "minewars" || !this.shopOpen) { el.hidden = true; this.hudCache.delete("mw-shop"); return; }
+    const open = !!s && s.mode === "minewars" && this.shopOpen;
+    document.body.classList.toggle("mw-shop-open", open);
+    if (!open) { el.hidden = true; this.hudCache.delete("mw-shop"); return; }
     el.hidden = false;
     const me = s.miners[0];
     const inBase = s.canShop(0);
@@ -669,7 +672,7 @@ export class Game {
       : `<span class="abil ${cd > 0 ? "cd" : ""}"><img src="${iconURL(st.prof)}" alt=""><b>${info.short}</b>${cd > 0 ? `<em>${Math.ceil(cd)}s</em>` : "<em>ready</em>"}<kbd>K</kbd></span>
          <button class="abil shop-chip ${inBase ? "" : "dim"}" data-act="shop"><img src="${iconURL("chest")}" alt=""><b>SHOP</b>${inBase ? "" : "<em>in base</em>"}<kbd>E</kbd></button>`;
     this.set("hud-bottom", resp);
-    this.input.setLabels("DIG", info.short, me.alive && cd <= 0, me.alive);
+    this.input.setLabels("DIG", cd > 0 ? `${Math.ceil(cd)}s` : info.short, me.alive && cd <= 0, me.alive);
     this.input.setShopButton(true, inBase, this.shopOpen);
     if (this.shopOpen) this.renderShop();
   }
@@ -883,6 +886,15 @@ export class Game {
       teleport: (x: number, y: number) => { const s = this.sim; if (s && s.mode === "minewars") { s.miners[0].x = x; s.miners[0].y = y; } },
       speed: (x: number | null) => { this.speedOverride = x; },
       replayLog: () => this.log,
+      /** screenshot helper: put the nearest visible-or-not enemy next to the player, both carrying copper */
+      stageFight: () => {
+        const s = this.sim;
+        if (!s || s.mode !== "minewars") return;
+        const me = s.miners[0];
+        const foes = s.miners.filter((m) => m.alive && s.mw[m.id].team !== s.mw[0].team);
+        foes.slice(0, 2).forEach((f, k) => { f.x = me.x + 1.6 + k * 0.8; f.y = me.y + (k ? 0.9 : -0.2); f.invulnUntil = 0; });
+        me.invulnUntil = 0;
+      },
     };
   }
 }

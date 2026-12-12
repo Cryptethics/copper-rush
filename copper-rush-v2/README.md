@@ -3,6 +3,12 @@
 Proiect separat de jocul original. Nu atinge `copper-beta.html`, `index.html`, `paid-claim.js`,
 `tools/`, contractul Anchor sau Supabase. Ruleaza complet local, fara cont, fara wallet, fara retea.
 
+## Cel mai simplu: play.html
+
+Dublu-click pe `copper-rush-v2/play.html`: tot jocul (4 moduri, inclusiv **Mine Wars 3v3**) intr-un
+singur fisier, fara instalare, fara server, fara retea. Se regenereaza cu `npm run build:play`.
+Raportul Mine Wars: `docs/MINE_WARS_REPORT.md`.
+
 ## Pornire
 
 ```bash
@@ -23,10 +29,12 @@ Jocul original ramane pornibil independent (din radacina repo-ului, ca inainte).
 ## Teste
 
 ```bash
-npm test                          # 111 teste unitare (vitest) pe simularea comuna
+npm test                          # 153 teste unitare (vitest) pe simularea comuna (42 Mine Wars)
 npx playwright install chromium   # o singura data
 npm run test:e2e                  # Playwright: 3 moduri x desktop / mobil portret / mobil landscape
 npm run sim -- 4                  # soak headless: 4 meciuri Royale doar cu boti + ledger
+npm run sim -- minewars 40        # balans Mine Wars: 40 meciuri doar cu boti, win rate pe profesie/comportament
+node scripts/shots-mw.mjs         # capturi Mine Wars (cu `npx vite --port 5201` pornit)
 npx vite-node scripts/deepsoak.ts 8   # Deep Dive jucat de autopilot pe 8 seed-uri
 ```
 

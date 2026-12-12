@@ -10,7 +10,8 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:e2e": "playwright test",
-    "sim": "vite-node scripts/headless.ts"
+    "sim": "vite-node scripts/headless.ts",
+    "build:play": "node scripts/build-play.mjs"
   },
   "dependencies": {
     "@fontsource/lilita-one": "^5.3.0",

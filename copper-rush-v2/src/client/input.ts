@@ -80,7 +80,7 @@ export class Input {
   setLabels(a: string, b: string, bReady = true, aReady = true) {
     const la = this.btnA.querySelector(".tlabel")!, lb = this.btnB.querySelector(".tlabel")!;
     if (la.textContent !== a) la.textContent = a;
-    if (lb.textContent !== b) lb.textContent = b;
+    if (lb.textContent !== b) { lb.textContent = b; this.btnB.classList.toggle("long", b.length > 6); }
     this.btnB.classList.toggle("off", !bReady);
     this.btnA.classList.toggle("off", !aReady);
   }
