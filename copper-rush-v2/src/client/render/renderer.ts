@@ -8,17 +8,20 @@
 //   screen     off-screen indicators                     (screen space)
 
 import {
-  Application, Container, Graphics, RenderTexture, Sprite, Text, Texture, TextureSource,
+  Application, BitmapFont, BitmapText, Container, Graphics, RenderTexture, Sprite, Texture, TextureSource,
 } from "pixi.js";
 import type { AnySim } from "../../sim";
 import { T, type SimEvent } from "../../sim/core/types";
 import type { ClassicSim } from "../../sim/modes/classic";
 import type { DeepDiveSim } from "../../sim/modes/deepdive";
 import type { RoyaleSim } from "../../sim/modes/royale";
+import type { MineWarsSim } from "../../sim/modes/minewars";
+import { TEAM_COLORS } from "../../sim/modes/minewars";
 import type { Miner } from "../../sim/world/arena";
-import { ROYALE } from "../../sim/tuning";
+import { ROYALE, MINE_WARS, type Profession } from "../../sim/tuning";
 import { PixBuf, radialCanvas, makeCanvas, hex } from "../art/pixel";
-import { paintGrid, repaintDirty, THEMES, TS, type Theme } from "../art/tiles";
+import { paintGrid, repaintDirty, setTileExtra, THEMES, TS, type Theme } from "../art/tiles";
+import * as MW from "../art/mineWarsArt";
 import * as S from "../art/sprites";
 
 TextureSource.defaultOptions.scaleMode = "nearest";
@@ -29,7 +32,31 @@ interface Particle {
   sp: Sprite; x: number; y: number; vx: number; vy: number; life: number; max: number;
   grav: number; size: number; fade: boolean; spin: number;
 }
-interface Floater { t: Text; x: number; y: number; vy: number; life: number; max: number }
+interface Floater { t: BitmapText; x: number; y: number; vy: number; life: number; max: number }
+
+// Floating numbers and name tags use ONE pre-rendered bitmap font (white glyphs with a
+// dark outline, tinted per use). Changing their text never re-rasterises a texture,
+// which removed the 80-110 ms frame spikes the old per-number Text objects caused.
+const BMFONT = "CRPixel";
+let bmInstalled = false;
+function installBitmapFont() {
+  if (bmInstalled) return;
+  bmInstalled = true;
+  BitmapFont.install({
+    name: BMFONT,
+    style: { fontFamily: FONT, fontSize: 28, fill: "#ffffff", stroke: { color: "#140d0b", width: 6 }, fontWeight: "700" },
+    chars: [["a", "z"], ["A", "Z"], ["0", "9"], " +-x!.,:/·%#?'()&"],
+    resolution: 1,
+    padding: 4,
+  });
+}
+const tintOf = (c: string | number) => (typeof c === "number" ? c : parseInt(c.slice(1), 16));
+function bmText(text: string, color: string | number, size = 28) {
+  installBitmapFont();
+  const t = new BitmapText({ text, style: { fontFamily: BMFONT, fontSize: size } });
+  t.tint = tintOf(color);
+  return t;
+}
 
 /** Simple sprite pool: request() hands out sprites in order each frame. */
 class Pool {
@@ -72,7 +99,8 @@ export class Renderer {
   private particles: Particle[] = [];
   private partFree: Sprite[] = [];
   private floaters: Floater[] = [];
-  private nameTags = new Map<number, Text>();
+  private floaterFree: BitmapText[] = [];
+  private nameTags = new Map<number, BitmapText>();
 
   private sim: AnySim | null = null;
   private grid: AnySim["grid"] | null = null;
@@ -194,6 +222,7 @@ export class Renderer {
       return;
     }
     if (this.sim?.mode === "royale") tilesShort = 13;
+    if (this.sim?.mode === "minewars") tilesShort = 13;
     if (this.sim?.mode === "deep") tilesShort = 12;
     const z = Math.max(1, Math.round(minSide / (tilesShort * TS)));
     this.cam.zoom = z / dpr;
@@ -204,10 +233,12 @@ export class Renderer {
     this.sim = sim;
     this.particles.forEach((p) => { p.sp.visible = false; this.partFree.push(p.sp); });
     this.particles = [];
-    this.floaters.forEach((f) => f.t.destroy());
+    this.floaters.forEach((f) => { f.t.visible = false; this.floaterFree.push(f.t); });
     this.floaters = [];
     this.nameTags.forEach((t) => t.destroy());
     this.nameTags.clear();
+    this.labels.forEach((l) => l.t.destroy());
+    this.labels.clear();
     this.hitFlash.clear();
     this.prev = new WeakMap();
     this.grid = null;
@@ -216,8 +247,13 @@ export class Renderer {
     this.fitZoom();
     this.syncMap();
     // prewarm miner textures so the first frame a rival appears doesn't hitch
-    const colors = sim.mode === "royale" ? sim.miners.map((m) => m.color) : [0xffb547];
-    for (const c of colors) for (const fr of ["stand", "walk1", "walk2", "hurt"] as const) this.minerTexture(c, fr);
+    if (sim.mode === "minewars") {
+      for (const m of sim.miners) for (const fr of ["stand", "walk1", "walk2", "hurt"] as const) this.profTexture(m.color, sim.mw[m.id].prof, fr);
+      this.mwKnownKey = "";
+    } else {
+      const colors = sim.mode === "royale" ? sim.miners.map((m) => m.color) : [0xffb547];
+      for (const c of colors) for (const fr of ["stand", "walk1", "walk2", "hurt"] as const) this.minerTexture(c, fr);
+    }
     const f = this.focus();
     this.cam.x = f.x; this.cam.y = f.y;
   }
@@ -229,8 +265,9 @@ export class Renderer {
     if (this.grid !== sim.grid) {
       this.grid = sim.grid;
       const g = sim.grid;
-      this.theme = sim.mode === "classic" ? THEMES.classic : sim.mode === "royale" ? THEMES.royale
+      this.theme = sim.mode === "classic" ? THEMES.classic : sim.mode === "royale" ? THEMES.royale : sim.mode === "minewars" ? THEMES.minewars
         : [THEMES.galleries, THEMES.galleries, THEMES.crystal, THEMES.crystal, THEMES.magma, THEMES.heart][(sim as DeepDiveSim).floor];
+      this.setupTileExtra();
       this.oreGlow = sim.mode === "deep" && !!(sim as DeepDiveSim).upgrades.oreSense;
       this.buf = new PixBuf(g.w * TS, g.h * TS);
       paintGrid(this.buf, g, this.theme, this.oreGlow);
@@ -254,6 +291,7 @@ export class Renderer {
       return;
     }
     const g = sim.grid;
+    if (sim.mode === "minewars") this.syncHiddenVeins(sim);
     const want = sim.mode === "deep" && !!(sim as DeepDiveSim).upgrades.oreSense;
     if (want !== this.oreGlow) { this.oreGlow = want; paintGrid(this.buf!, g, this.theme, want); g.dirty.length = 0; this.mapCtx!.putImageData(this.buf!.img, 0, 0); this.mapSprite.texture.source.update(); return; }
     if (g.dirty.length) {
@@ -297,6 +335,7 @@ export class Renderer {
       for (const m of sim.miners) put(m);
       for (const d of sim.drops) put(d);
       if (sim.mode === "deep") { for (const g of sim.gases) put(g); for (const b of sim.bats) put(b); if (sim.boss) put(sim.boss); }
+      if (sim.mode === "minewars") for (const w of sim.workers) put(w);
     }
   }
   private lp(o: { x: number; y: number }) {
@@ -389,7 +428,35 @@ export class Renderer {
           break;
         case "gasWake": this.burst(e.x, e.y, 14, [0x6dff9a, 0xb6ff7a], 2.5, 0.8, true); break;
         case "elevatorOpen": this.burst(e.x, e.y, 30, [0x7dff9a, 0xffffff], 5, 0.9, true); this.addShake(0.2); break;
-        case "frenzy": this.addShake(0.3); break;
+        case "frenzy": this.addShake(0.3); this.flash = 0.25; break;
+        // ---- Mine Wars
+        case "vein": {
+          const cols = e.coop ? [0xffe45c, 0xffffff, 0xffb547] : e.frenzy ? [0xff7a3a, 0xffd08a, 0xff4a2a] : [0xffb35a, 0xffe0a0, 0xe88a3a, 0x4fd6b0];
+          this.burst(e.x, e.y, e.coop ? 14 : 8, cols, e.coop ? 5 : 3.5, 0.55, true, e.coop ? 1.2 : 1, -3.5);
+          if (e.by === meId && e.coop) this.floatText(e.x, e.y - 1, "x3 TEAM!", "#ffe45c", 1.2);
+          else if (e.by === meId && e.frenzy) this.floatText(e.x, e.y - 0.9, "x2", "#ff8a4a", 0.9);
+          if (e.by === meId) this.addShake(0.05);
+          break;
+        }
+        case "buy":
+          this.burst(e.x, e.y - 0.4, 20, [0xffd23f, 0xffffff, 0xffb547], 4, 0.7, true);
+          if (e.by === meId) this.floatText(e.x, e.y - 1.1, "-" + e.cost + " to chest", "#ffd23f", 1);
+          break;
+        case "ping": this.ringFx(e.x, e.y, e.r * 0.5, 0xc08aff); break;
+        case "shot": {
+          const n = 7;
+          for (let i = 1; i <= n; i++) {
+            const t = i / n;
+            this.particle(e.x + (e.tx - e.x) * t, e.y + (e.ty - e.y) * t, 0, 0, e.team === 0 ? 0x9ad4ff : 0xffa08a, 0.12 + t * 0.06, 0.9, true, 0);
+          }
+          this.burst(e.tx, e.ty, 4, [0xffffff, 0xffd35a], 2.5, 0.25, true);
+          break;
+        }
+        case "structHit": this.burst(e.x, e.y - 0.2, 6, [0xffffff, 0xa0a8b4, 0xffd08a], 3, 0.3, true); break;
+        case "structDown":
+          this.burst(e.x, e.y, 30, [0xffffff, 0xa0a8b4, 0x5d6470, 0xffd08a], 6, 0.8, true, 1.2);
+          this.addShake(0.3);
+          break;
       }
     }
   }
@@ -421,12 +488,12 @@ export class Renderer {
   }
 
   floatText(x: number, y: number, s: string, color: string, scale = 1) {
-    if (this.floaters.length > 40) { const f = this.floaters.shift()!; f.t.destroy(); }
-    const t = new Text({ text: s, style: { fontFamily: FONT, fontSize: 28, fill: color, stroke: { color: "#140d0b", width: 6 }, fontWeight: "700" } });
-    t.anchor.set(0.5);
-    t.resolution = 1;
+    if (this.floaters.length > 40) { const f = this.floaters.shift()!; f.t.visible = false; this.floaterFree.push(f.t); }
+    let t = this.floaterFree.pop();
+    if (!t) { t = bmText(s, color); t.anchor.set(0.5); this.top.addChild(t); }
+    else { if (t.text !== s) t.text = s; t.tint = tintOf(color); }
+    t.visible = true; t.alpha = 1;
     t.scale.set((scale * 0.3) / Math.max(1, this.cam.zoom / 3));
-    this.top.addChild(t);
     this.floaters.push({ t, x, y, vy: -1.6, life: 0.9, max: 0.9 });
   }
 
@@ -436,7 +503,7 @@ export class Renderer {
     this.bankAcc += amount;
     if (this.time - this.lastBankText < 0.25) return;
     this.lastBankText = this.time;
-    this.floatText(x, y - 1, "+" + this.bankAcc + " BANKED", "#8cff9a", 1);
+    this.floatText(x, y - 1, "+" + this.bankAcc + (this.sim?.mode === "minewars" ? " DEPOSITED" : " BANKED"), "#8cff9a", 1);
     this.bankAcc = 0;
   }
 
@@ -484,6 +551,7 @@ export class Renderer {
     let ambient = this.theme.ambient;
     if (sim.mode === "classic") ambient = this.drawClassic(sim);
     else if (sim.mode === "deep") this.drawDeep(sim, view);
+    else if (sim.mode === "minewars") ambient = this.drawMineWars(sim, view);
     else this.drawRoyale(sim, view);
 
     this.updateParticles(dt);
@@ -522,7 +590,8 @@ export class Renderer {
   }
 
   // ---- shared: miner -----------------------------------------------------------
-  private drawMiner(m: Miner, tick: number, opts: { name?: string; isMe: boolean; bot?: boolean; crown?: boolean; showCarry?: boolean }) {
+  private drawMiner(m: Miner, tick: number, opts: { name?: string; isMe: boolean; bot?: boolean; crown?: boolean; showCarry?: boolean;
+    tex?: (frame: "stand" | "walk1" | "walk2" | "hurt") => Texture; tagColor?: number; tagSuffix?: string; light?: number }) {
     if (!m.alive) return;
     const p = this.lp(m);
     const hurtT = this.hitFlash.get(m.id);
@@ -536,7 +605,7 @@ export class Renderer {
     sh.position.set(p.x * TS, p.y * TS + 5); sh.scale.set(0.55, 0.25); sh.alpha = 0.6;
 
     const bob = !moving && Math.floor(this.time * 2 + m.id) % 2 === 0 ? 1 : 0;
-    const body = this.ent(this.minerTexture(m.color, frame), p.x, p.y + 0.42, p.y);
+    const body = opts.tex ? this.ent(opts.tex(frame), p.x, p.y + 0.42 + 1 / 16, p.y) : this.ent(this.minerTexture(m.color, frame), p.x, p.y + 0.42, p.y);
     body.position.y += bob;
     body.scale.x = facingLeft ? -1 : 1;
     if (tick < m.frozenUntil) body.tint = 0x9ad8ff;
@@ -570,7 +639,7 @@ export class Renderer {
     pick.scale.y = facingLeft && !(since >= 0 && since < 0.2) ? -1 : 1;
 
     // lamp light
-    this.light(p.x + m.fx * 0.6, p.y + m.fy * 0.6 - 0.2, opts.isMe ? 4.4 : 2.8, 0xffe2b0, 1);
+    this.light(p.x + m.fx * 0.6, p.y + m.fy * 0.6 - 0.2, opts.light ?? (opts.isMe ? 4.4 : 2.8), 0xffe2b0, 1);
     this.light(p.x, p.y, 1.6, 0xffffff, 0.6, true);
 
     // shield bubble
@@ -602,17 +671,18 @@ export class Renderer {
       let tag = this.nameTags.get(m.id);
       const label = opts.name + (opts.bot ? " · BOT" : "");
       if (!tag) {
-        tag = new Text({ text: label, style: { fontFamily: FONT, fontSize: 22, fill: hex(m.color), stroke: { color: "#140d0b", width: 5 }, fontWeight: "700" } });
-        tag.anchor.set(0.5, 1); tag.resolution = 1;
+        tag = bmText(label, m.color);
+        tag.anchor.set(0.5, 1);
         this.top.addChild(tag);
         this.nameTags.set(m.id, tag);
       }
+      tag.tint = opts.tagColor ?? m.color;
       tag.visible = true;
       const carry = opts.showCarry && m.carried > 0 ? `  ${m.carried}` : "";
-      const want = label + carry;
+      const want = label + carry + (opts.tagSuffix || "");
       if (tag.text !== want) tag.text = want;
-      tag.scale.set(0.28 / Math.max(1, this.cam.zoom / 3));
-      tag.position.set(p.x * TS, (p.y - 1.05) * TS);
+      tag.scale.set(0.22 / Math.max(1, this.cam.zoom / 3));
+      tag.position.set(p.x * TS, (p.y - (opts.tex ? 1.08 : 1.05)) * TS);
       if (opts.crown) {
         const c = this.topPool.get(this.tex.crown);
         c.position.set(p.x * TS, (p.y - 1.05) * TS - tag.height - 3);
@@ -852,6 +922,231 @@ export class Renderer {
     for (const b of sim.banks) this.edgeArrow(b.x + 0.5, b.y + 0.5, 0xffcf5a);
   }
 
+  // ---- Mine Wars -----------------------------------------------------------------
+  private mwKnownKey = "";
+  private mwTexCache = new Map<string, Texture>();
+  private mwT(key: string, make: () => HTMLCanvasElement) {
+    let t = this.mwTexCache.get(key);
+    if (!t) { t = this.T(make()); this.mwTexCache.set(key, t); }
+    return t;
+  }
+  private profTexture(color: number, prof: Profession, frame: "stand" | "walk1" | "walk2" | "hurt") {
+    return this.mwT(`p${color}${prof}${frame}`, () => MW.profMinerFrame(color, prof, frame));
+  }
+
+  /** Per-tile extras for the tile painter: base floor tint, vein kinds, hidden veins. */
+  private setupTileExtra() {
+    const sim = this.sim;
+    if (!sim || sim.mode !== "minewars") { setTileExtra(null); return; }
+    const g = sim.grid, n = g.w * g.h;
+    const team = new Uint8Array(n), vein = new Uint8Array(n), hide = new Uint8Array(n);
+    for (const b of sim.bases) for (let y = b.y0; y <= b.y1; y++) for (let x = b.x0; x <= b.x1; x++) team[y * g.w + x] = b.team + 1;
+    for (const v of sim.veins) for (const t of v.tiles) {
+      vein[t] = v.kind === "coop" ? 2 : v.kind === "hidden" ? 3 : 1;
+      hide[t] = sim.veinKnownTo(v, 0) ? 0 : 1;
+    }
+    setTileExtra({ team, vein, hide, teamColors: TEAM_COLORS.map((c) => hex(c[0])) });
+    this.mwKnownKey = this.hiddenKey(sim);
+  }
+  private hiddenKey(sim: MineWarsSim) {
+    let k = "";
+    for (const v of sim.veins) if (v.kind === "hidden") k += sim.veinKnownTo(v, 0) ? "1" : "0";
+    return k;
+  }
+  /** A hidden vein became known to the viewer → repaint it as a vein. */
+  private syncHiddenVeins(sim: MineWarsSim) {
+    const key = this.hiddenKey(sim);
+    if (key === this.mwKnownKey) return;
+    this.mwKnownKey = key;
+    this.setupTileExtra();
+    for (const v of sim.veins) if (v.kind === "hidden") for (const t of v.tiles) sim.grid.dirty.push(t);
+  }
+
+  private bar(x: number, y: number, w: number, frac: number, color: number, z = 0) {
+    const bg = this.topPool.get(this.tex.sq1);
+    bg.anchor.set(0, 0.5); bg.position.set((x - w / 2) * TS - 1, y * TS); bg.scale.set(w * TS + 2, 4); bg.tint = 0x140d0b; bg.zIndex = z;
+    const fg = this.topPool.get(this.tex.sq1);
+    fg.anchor.set(0, 0.5); fg.position.set((x - w / 2) * TS, y * TS); fg.scale.set(Math.max(0, w * TS * Math.min(1, frac)), 2); fg.tint = color;
+  }
+
+  private drawMineWars(sim: MineWarsSim, view: { x0: number; x1: number; y0: number; y1: number }): number {
+    const tick = sim.tick, me = sim.miners[0], myTeam = sim.mw[0].team;
+    const inView = (x: number, y: number, pad = 1) => x > view.x0 - pad && x < view.x1 + pad && y > view.y0 - pad && y < view.y1 + pad;
+    const fr3 = Math.floor(this.time * 6) % 3;
+
+    // --- bases: smelter, shop, turret pads
+    for (const b of sim.bases) {
+      const tc = TEAM_COLORS[b.team][0];
+      const sm = b.smelter;
+      const busy = sim.miners.some((m) => m.alive && tick < m.bankingUntil && sim.mw[m.id].team === b.team);
+      this.ent(this.mwT(`sm${b.team}${fr3}`, () => MW.smelterCanvas(b.team, tc, fr3)), sm.x, sm.y + 1.0, sm.y + 0.4);
+      this.light(sm.x, sm.y + 0.4, 4.5, 0xffb05a, 1);
+      this.glowAt(sm.x, sm.y + 0.5, 1.3, 0xff8a2a, busy ? 0.75 : 0.4 + 0.08 * Math.sin(this.time * 5));
+      const r = this.decalPool.get(this.tex.ring);
+      r.position.set(sm.x * TS, sm.y * TS); r.scale.set((MINE_WARS.smelterRadius * 2 * TS) / 64);
+      r.tint = b.team === myTeam ? 0xffd27a : 0xff7a6a; r.alpha = busy ? 0.95 : 0.3 + 0.1 * Math.sin(this.time * 3);
+      this.ent(this.mwT(`shop${b.team}`, () => MW.shopCanvas(tc)), b.shop.x, b.shop.y + 0.8, b.shop.y);
+      this.light(b.shop.x, b.shop.y, 2.6, 0xffe2b0, 0.8);
+      b.turretSlots.forEach((p, i) => {
+        if (sim.turrets.some((t) => t.team === b.team && t.slot === i)) return;
+        const s = this.decalPool.get(this.mwT(`pad${b.team}`, () => MW.padCanvas(tc)));
+        s.position.set(p.x * TS, p.y * TS);
+      });
+      // base lights so home is always readable
+      this.light((b.x0 + b.x1 + 1) / 2, (b.y0 + b.y1 + 1) / 2, 6.5, b.team === myTeam ? 0xc8d8ff : 0xffc8c0, 0.55, true);
+    }
+
+    // --- veins (glow + reserve bars + cooperation sign)
+    for (const v of sim.veins) {
+      if (v.reserve <= 0 || !sim.veinKnownTo(v, 0) || !inView(v.x, v.y, 2)) continue;
+      const big = v.kind === "big" || v.kind === "coop";
+      const col = v.kind === "coop" ? 0xffd23f : v.kind === "hidden" ? 0xc08aff : 0xff9a3a;
+      const frac = v.reserve / v.initial;
+      this.light(v.x, v.y, big ? 3.2 : 1.8, col, 0.5 + 0.4 * frac, true);
+      this.glowAt(v.x, v.y - 0.2, big ? 1.5 : 0.8, col, (0.18 + 0.12 * Math.sin(this.time * 3 + v.id)) * (0.4 + frac));
+      if (big) this.bar(v.x, v.y - (v.kind === "coop" ? 1.55 : 1.45), 1.8, frac, col);
+      if (v.kind === "coop") {
+        const win = Math.round(MINE_WARS.coopWindow * 60);
+        const mates = [0, 0];
+        for (const [id, t] of v.lastDig) if (tick - t <= win && sim.miners[id].alive) mates[sim.mw[id].team]++;
+        const on = mates[0] >= MINE_WARS.coopMinMiners || mates[1] >= MINE_WARS.coopMinMiners;
+        this.label(`v${v.id}`, v.x, v.y - 1.75, on ? "x3 TEAM BONUS" : "x3 with 2 miners", on ? 0xffe45c : 0xc8b070, on ? 0.95 : 0.7);
+      }
+      // occasional sparkle
+      if (Math.random() < (big ? 0.08 : 0.03)) this.particle(v.x + (Math.random() - 0.5) * (big ? 1.6 : 0.8), v.y + (Math.random() - 0.5) * (big ? 1.6 : 0.8), 0, -0.4, col, 0.6, 0.8, true, -0.5);
+    }
+
+    // --- loose copper (only what my team can see)
+    const seenDrops = sim.drops.filter((d) => inView(d.x, d.y) && sim.teamSees(myTeam, d.x, d.y));
+    this.drawDrops(seenDrops, tick, view);
+
+    // --- dynamite
+    for (const d of sim.dynamite) {
+      const flight = Math.max(1, Math.min(20, d.fuseTick - d.throwTick));
+      const t = Math.min(1, (tick - d.throwTick) / flight);
+      const x = d.sx + (d.x - d.sx) * t, y = d.sy + (d.y - d.sy) * t - Math.sin(t * Math.PI) * 1.1;
+      const s = this.ent(this.mwT("dyn", MW.dynamiteCanvas), x, y + 0.35, y + 1);
+      if ((d.fuseTick - tick) / 60 < 0.4 && Math.floor(this.time * 20) % 2 === 0) s.tint = 0xff6a5a;
+      this.glowAt(x + 0.05, y - 0.35, 0.45, 0xffd35a, 0.85);
+      if (Math.random() < 0.5) this.particle(x + 0.05, y - 0.35, (Math.random() - 0.5) * 2, -2, 0xffd35a, 0.25, 0.6, true, 4);
+      if (t >= 1) {
+        const r = this.decalPool.get(this.tex.ring);
+        r.position.set(d.x * TS, d.y * TS); r.scale.set((MINE_WARS.abilities.sapper.radius * 2 * TS) / 64);
+        r.tint = 0xff5a3a; r.alpha = 0.35 + 0.3 * Math.sin(this.time * 22);
+      }
+    }
+
+    // --- workers (carts + hired miners)
+    for (const w of sim.workers) {
+      if (!inView(w.x, w.y) || (w.team !== myTeam && !sim.teamSees(myTeam, w.x, w.y))) continue;
+      const p = this.lp(w);
+      const tc = TEAM_COLORS[w.team][0];
+      if (w.kind === "cart") {
+        const s = this.ent(this.mwT(`cart${w.team}${w.load > 0 ? 1 : 0}`, () => MW.cartCanvas(tc, w.load > 0)), p.x, p.y + 0.45, p.y);
+        s.scale.x = w.fx < 0 ? -1 : 1;
+        if (w.moving) s.position.y -= Math.floor(this.time * 10) % 2;
+      } else {
+        const step = Math.floor(this.time * 9 + w.id) % 4;
+        const fr = !w.moving ? "stand" : step === 0 ? "walk1" : step === 2 ? "walk2" : "stand";
+        const s = this.ent(this.mwT(`hire${w.team}${fr}`, () => MW.hiredFrame(tc, fr)), p.x, p.y + 0.4, p.y);
+        s.scale.set(w.fx < 0 ? -0.8 : 0.8, 0.8);
+        if (w.state === "dig" && Math.random() < 0.15) this.particle(p.x + w.fx * 0.4, p.y, w.fx * 1.5, -2, 0xe88a3a, 0.3, 0.7, false);
+      }
+      this.light(p.x, p.y, 1.6, 0xffe2b0, 0.6, true);
+      const sh = this.decalPool.get(this.tex.ring);
+      sh.position.set(p.x * TS, (p.y + 0.3) * TS); sh.scale.set(0.3, 0.14); sh.tint = tc; sh.alpha = 0.8;
+      if (w.hp < w.maxHp) this.bar(p.x, p.y - 0.75, 0.9, w.hp / w.maxHp, w.team === myTeam ? 0x7dff9a : 0xff5a6a);
+      if (w.load > 0) this.label(`w${w.id}`, p.x, p.y - 0.85, String(w.load), 0xffcf7a, 0.7);
+    }
+
+    // --- turrets
+    for (const t of sim.turrets) {
+      if (!inView(t.x, t.y)) continue;
+      const tc = TEAM_COLORS[t.team][0];
+      this.ent(this.mwT(`tb${t.team}`, () => MW.turretBaseCanvas(tc)), t.x, t.y + 0.45, t.y);
+      const brl = this.ent(this.mwT("barrel", MW.turretBarrelCanvas), t.x, t.y - 0.35, t.y + 0.02, 2 / 14, 0.5);
+      brl.rotation = Math.atan2(t.aimY, t.aimX);
+      if (tick - t.lastShot < 5) { this.glowAt(t.x + t.aimX * 0.8, t.y - 0.35 + t.aimY * 0.8, 0.6, 0xffd35a, 0.9); }
+      this.light(t.x, t.y, MINE_WARS.shop.turret.range, t.team === myTeam ? 0x9ab8ff : 0xff9a8a, 0.35, true);
+      if (t.hp < t.maxHp) this.bar(t.x, t.y - 1.0, 1.1, t.hp / t.maxHp, t.team === myTeam ? 0x7dff9a : 0xff5a6a);
+    }
+
+    // --- pings (my team)
+    for (const p of sim.pings) {
+      if (p.team !== myTeam) continue;
+      const age = (tick - (p.until - Math.round(MINE_WARS.abilities.prospector.duration * 60))) / 60;
+      const r = this.decalPool.get(this.tex.ring);
+      const k = (age % 1.2) / 1.2;
+      r.position.set(p.x * TS, p.y * TS); r.scale.set((p.r * 2 * TS * k) / 64); r.tint = 0xc08aff; r.alpha = (1 - k) * 0.6;
+      this.light(p.x, p.y, p.r, 0xd0b0ff, 0.35, true);
+    }
+
+    // --- miners (only the ones my team can see)
+    const shown = new Set<number>();
+    for (const m of sim.miners) {
+      if (!m.alive || !sim.minerVisibleTo(myTeam, m)) continue;
+      const st = sim.mw[m.id];
+      const p = this.lp(m);
+      const mine = m.id === 0;
+      const ally = st.team === myTeam;
+      shown.add(m.id);
+      // team ring under the feet: gold = you, team colour otherwise
+      const ring = this.decalPool.get(this.tex.ring);
+      ring.position.set(p.x * TS, (p.y + 0.32) * TS); ring.scale.set(0.42, 0.2);
+      ring.tint = mine ? 0xffd23f : TEAM_COLORS[st.team][0]; ring.alpha = 0.95;
+      if (!ally) { const r2 = this.decalPool.get(this.tex.ring); r2.position.set(p.x * TS, (p.y + 0.32) * TS); r2.scale.set(0.47, 0.23); r2.tint = 0xff2a3a; r2.alpha = 0.6; }
+      const cap = st.capacity;
+      this.drawMiner(m, tick, {
+        name: m.name, isMe: mine, bot: m.isBot, showCarry: true, light: ally ? 3.2 : 2.2,
+        tex: (fr) => this.profTexture(m.color, st.prof, fr),
+        tagColor: mine ? 0xffe45c : TEAM_COLORS[st.team][0],
+        tagSuffix: st.wanted ? "  WANTED" : "",
+      });
+      this.bar(p.x, p.y - 0.95, 0.9, m.hp / m.maxHp, ally ? 0x7dff9a : 0xff5a6a);
+      if (m.carried >= cap * MINE_WARS.heavyFrac) this.glowAt(p.x, p.y - 0.2, 0.95, 0xffb04a, 0.4);
+      if (tick < st.auraUntil) {
+        const a = this.entPool.get(this.tex.ring);
+        a.position.set(p.x * TS, (p.y - 0.2) * TS); a.scale.set(0.45 + Math.sin(this.time * 8) * 0.02);
+        a.tint = 0x7ab4ff; a.alpha = 0.8; a.zIndex = p.y + 0.03;
+        this.glowAt(p.x, p.y - 0.2, 1.1, 0x5a9bff, 0.35);
+      }
+      if (tick < st.sprintUntil && Math.random() < 0.7) this.particle(p.x - m.fx * 0.3, p.y + 0.3, -m.fx * 2, -0.5, 0xffe0a0, 0.3, 0.8, true, 0);
+      if (st.wanted) { this.glowAt(p.x, p.y - 0.4, 1.3, 0xff2a3a, 0.35 + 0.2 * Math.sin(this.time * 8)); }
+      if (st.lastVeinTick > tick - 3 && Math.random() < 0.25) this.particle(p.x + m.fx * 0.6, p.y + m.fy * 0.6 - 0.2, m.fx * 2 + (Math.random() - 0.5) * 2, -2.5, 0xffb35a, 0.35, 0.8, true);
+    }
+    this.hideTagsExcept(shown);
+    this.hideLabelsNotUsed();
+
+    // --- vision: my team's lamps push back the dark (fog of war by light)
+    for (const m of sim.miners) {
+      if (!m.alive || sim.mw[m.id].team !== myTeam) continue;
+      const p = this.lp(m);
+      this.light(p.x, p.y, MINE_WARS.visionRadius * (m.id === 0 ? 1.05 : 0.9), 0xbfc4dc, m.id === 0 ? 0.55 : 0.4, true);
+    }
+
+    // --- pointers
+    const cap = sim.mw[0].capacity;
+    if (me.alive && me.carried >= cap * 0.5) this.edgeArrow(sim.bases[myTeam].smelter.x, sim.bases[myTeam].smelter.y, 0xffcf5a);
+    for (const m of sim.miners) if (m.alive && sim.mw[m.id].wanted && sim.mw[m.id].team !== myTeam) this.edgeArrow(m.x, m.y, 0xff4a5a);
+    return sim.frenzy ? 0x3a2622 : this.theme.ambient;
+  }
+
+  // Small world-space labels (BitmapText, pooled by key).
+  private labels = new Map<string, { t: BitmapText; used: number }>();
+  private labelFrame = 0;
+  private label(key: string, x: number, y: number, text: string, color: number, scale = 1) {
+    let l = this.labels.get(key);
+    if (!l) { const t = bmText(text, color); t.anchor.set(0.5, 1); this.top.addChild(t); l = { t, used: 0 }; this.labels.set(key, l); }
+    if (l.t.text !== text) l.t.text = text;
+    l.t.tint = color; l.t.visible = true; l.used = this.labelFrame;
+    l.t.scale.set((0.2 * scale) / Math.max(1, this.cam.zoom / 3));
+    l.t.position.set(x * TS, y * TS);
+  }
+  private hideLabelsNotUsed() {
+    for (const [, l] of this.labels) if (l.used !== this.labelFrame) l.t.visible = false;
+    this.labelFrame++;
+  }
+
   /** Arrow at the screen edge pointing to an off-screen world target. */
   private edgeArrow(wx: number, wy: number, color: number) {
     const z = this.cam.zoom * TS;
@@ -888,7 +1183,7 @@ export class Renderer {
     for (let i = this.floaters.length - 1; i >= 0; i--) {
       const f = this.floaters[i];
       f.life -= dt;
-      if (f.life <= 0) { f.t.destroy(); this.floaters.splice(i, 1); continue; }
+      if (f.life <= 0) { f.t.visible = false; this.floaterFree.push(f.t); this.floaters.splice(i, 1); continue; }
       f.y += f.vy * dt; f.vy *= 1 - dt * 3;
       f.t.position.set(f.x * TS, f.y * TS);
       f.t.alpha = Math.min(1, (f.life / f.max) * 2.5);

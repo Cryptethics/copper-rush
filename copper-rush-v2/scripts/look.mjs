@@ -6,7 +6,7 @@ const page = await browser.newPage({ viewport: { width: w, height: h }, deviceSc
 const errs = [];
 page.on("console", (m) => { if (m.type() === "error" || m.type() === "warning") errs.push(m.type() + ": " + m.text()); });
 page.on("pageerror", (e) => errs.push("pageerror: " + e.message));
-await page.goto("http://localhost:5199/?seed=4242");
+await page.goto("http://localhost:5201/?seed=4242");
 await page.waitForFunction(() => window.__CR, null, { timeout: 20000 });
 await page.waitForTimeout(1500);
 await page.screenshot({ path: `${out}/menu.png` });

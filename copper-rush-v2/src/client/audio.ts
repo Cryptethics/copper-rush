@@ -17,7 +17,7 @@ export class SoundSystem {
   private musicStep = 0;
   private nextNoteTime = 0;
   intensity = 0; // 0 calm .. 1 frantic
-  private theme: "menu" | "classic" | "deep" | "royale" = "menu";
+  private theme: "menu" | "classic" | "deep" | "royale" | "minewars" = "menu";
 
   /** Must be called from a user gesture (browser autoplay policy). */
   unlock() {
@@ -147,6 +147,12 @@ export class SoundSystem {
       case "win": [0, 4, 7, 12, 7, 12, 16].forEach((s, i) => this.tone(523 * Math.pow(2, s / 12), 0.24, { type: "square", vol: 0.09, delay: i * 0.11 })); break;
       case "lose": [7, 4, 0, -5].forEach((s, i) => this.tone(392 * Math.pow(2, s / 12), 0.3, { type: "triangle", vol: 0.12, delay: i * 0.16 })); break;
       case "click": this.tone(1500, 0.04, { type: "square", vol: 0.05 }); break;
+      // ---- Mine Wars
+      case "vein": if (this.gate("vein", 70)) { this.tone(1320 + Math.min(6, p.amount || 3) * 60, 0.07, { type: "triangle", vol: 0.1 }); this.tone(1980, 0.05, { type: "sine", vol: 0.05, delay: 0.03 }); } break;
+      case "buy": [0, 7, 12, 16].forEach((st, i) => this.tone(880 * Math.pow(2, st / 12), 0.09, { type: "square", vol: 0.07, delay: i * 0.045 })); this.tone(220, 0.25, { type: "triangle", vol: 0.12 }); break;
+      case "ping": this.tone(1600, 0.5, { type: "sine", vol: 0.12, slide: 0.98 }); this.tone(2400, 0.35, { type: "sine", vol: 0.05, delay: 0.12 }); break;
+      case "wanted": [0, 1, 0, 1].forEach((st, i) => this.tone(st ? 740 : 988, 0.12, { type: "sawtooth", vol: 0.07, delay: i * 0.13 })); break;
+      case "shot": if (this.gate("shot", 90)) { this.noise(0.08, { vol: 0.2, freq: 1800, q: 1.2, type: "bandpass" }); this.tone(260, 0.08, { type: "square", vol: 0.06, slide: 0.5 }); } break;
       case "start": [0, 7, 12].forEach((s, i) => this.tone(392 * Math.pow(2, s / 12), 0.14, { type: "square", vol: 0.08, delay: i * 0.07 })); break;
     }
   }
@@ -160,7 +166,7 @@ export class SoundSystem {
   private schedule() {
     if (!this.ctx) return;
     if (document.hidden) { this.nextNoteTime = this.ctx.currentTime + 0.1; return; }
-    const bpm = { menu: 92, classic: 132, deep: 104, royale: 124 }[this.theme] + this.intensity * 24;
+    const bpm = { menu: 92, classic: 132, deep: 104, royale: 124, minewars: 112 }[this.theme] + this.intensity * 24;
     const step = 60 / bpm / 4;
     while (this.nextNoteTime < this.ctx.currentTime + 0.15) {
       this.note(this.musicStep, this.nextNoteTime);
@@ -172,7 +178,7 @@ export class SoundSystem {
     if (!this.musicOn || !this.ctx) return;
     const ctx = this.ctx;
     // minor pentatonic over a i–VI–VII–i progression (A minor-ish)
-    const roots = { menu: [45, 41, 43, 40], classic: [45, 41, 43, 45], deep: [38, 34, 36, 33], royale: [43, 39, 41, 38] }[this.theme];
+    const roots = { menu: [45, 41, 43, 40], classic: [45, 41, 43, 45], deep: [38, 34, 36, 33], royale: [43, 39, 41, 38], minewars: [40, 36, 38, 35] }[this.theme];
     const root = roots[Math.floor(s / 16) % 4];
     const scale = [0, 3, 5, 7, 10, 12, 15];
     const mtof = (m: number) => 440 * Math.pow(2, (m - 69) / 12);
@@ -192,6 +198,14 @@ export class SoundSystem {
       o.frequency.setValueAtTime(140, t); o.frequency.exponentialRampToValueAtTime(45, t + 0.12);
       g.gain.setValueAtTime(0.4, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.15);
       o.connect(g); g.connect(this.musicBus); o.start(t); o.stop(t + 0.2);
+    }
+    // Mine Wars: war drums (low toms on a marching pattern)
+    if (this.theme === "minewars" && [0, 3, 6, 8, 11, 14].includes(s % 16)) {
+      const o = ctx.createOscillator(), g = ctx.createGain();
+      const f0 = s % 16 === 8 ? 110 : 82;
+      o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f0 * 0.55, t + 0.18);
+      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.28 + this.intensity * 0.1, t + 0.005); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.22);
+      o.connect(g); g.connect(this.musicBus); o.start(t); o.stop(t + 0.25);
     }
     // hat
     if (s % 2 === 1 && (this.intensity > 0.3 || this.theme === "classic")) {

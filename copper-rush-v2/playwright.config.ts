@@ -7,12 +7,12 @@ export default defineConfig({
   workers: 1,
   reporter: [["list"], ["json", { outputFile: "test-results/e2e.json" }]],
   use: {
-    baseURL: "http://localhost:5199",
+    baseURL: "http://localhost:5201",
     launchOptions: { args: ["--use-gl=angle", "--enable-unsafe-swiftshader", "--autoplay-policy=no-user-gesture-required"] },
   },
   webServer: {
-    command: "npx vite --port 5199 --strictPort",
-    url: "http://localhost:5199",
+    command: "npx vite --port 5201 --strictPort",
+    url: "http://localhost:5201",
     reuseExistingServer: true,
     timeout: 60_000,
   },

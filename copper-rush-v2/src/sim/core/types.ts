@@ -13,10 +13,11 @@ export const T = {
   Hard: 3, // never diggable (Classic walls are Hard)
   Bedrock: 4, // map border
   Valve: 5, // boss objective, diggable but tough
+  Vein: 6, // Mine Wars copper vein: solid, mined in chunks from a shared reserve
 } as const;
 export type TileKind = (typeof T)[keyof typeof T];
 
-export type ModeId = "classic" | "deep" | "royale";
+export type ModeId = "classic" | "deep" | "royale" | "minewars";
 
 /**
  * One player's input for one tick. mx/my are an analog vector (|v| <= 1).
@@ -75,6 +76,14 @@ export type SimEvent =
   | { k: "elevatorOpen"; x: number; y: number }
   | { k: "zone"; phase: number }
   | { k: "toast"; text: string; sub?: string; color?: string }
-  | { k: "end"; reason: string };
+  | { k: "end"; reason: string }
+  // Mine Wars
+  | { k: "vein"; x: number; y: number; amount: number; by: number; coop: boolean; frenzy: boolean }
+  | { k: "buy"; x: number; y: number; item: string; cost: number; by: number }
+  | { k: "wanted"; id: number }
+  | { k: "shot"; x: number; y: number; tx: number; ty: number; team: number }
+  | { k: "ping"; x: number; y: number; r: number; by: number }
+  | { k: "structHit"; x: number; y: number; id: number }
+  | { k: "structDown"; x: number; y: number; id: number; kind: string };
 
 export interface Vec { x: number; y: number }

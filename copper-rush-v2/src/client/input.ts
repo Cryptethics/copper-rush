@@ -1,4 +1,4 @@
-// Input: keyboard + floating analog joystick + max 2 action buttons.
+// Input: keyboard + floating analog joystick + 2 action buttons (+ a SHOP button in Mine Wars).
 // Produces one PlayerInput per sim tick. Touch controls appear on the first
 // touch (or on coarse-pointer devices) and never block the keyboard.
 
@@ -15,12 +15,16 @@ export class Input {
   onPause: () => void = () => {};
   onRestart: () => void = () => {};
   onKey: (code: string) => void = () => {};
+  onShop: () => void = () => {};
+  /** Digit1/Digit2 double as A/B; Mine Wars turns this off (digits buy in the shop). */
+  digitsAsActions = true;
 
   readonly root: HTMLElement;
   private knob: HTMLElement;
   private base: HTMLElement;
   private btnA: HTMLElement;
   private btnB: HTMLElement;
+  private btnC: HTMLElement;
 
   constructor(parent: HTMLElement) {
     this.root = document.createElement("div");
@@ -29,19 +33,22 @@ export class Input {
       <div class="joy-zone"></div>
       <div class="joy-base"><div class="joy-knob"></div></div>
       <button class="tbtn tbtn-a" aria-label="Action A"><span class="tlabel">DIG</span></button>
-      <button class="tbtn tbtn-b" aria-label="Action B"><span class="tlabel">USE</span></button>`;
+      <button class="tbtn tbtn-b" aria-label="Action B"><span class="tlabel">USE</span></button>
+      <button class="tbtn tbtn-c" aria-label="Shop" hidden><span class="tlabel">SHOP</span></button>`;
     parent.appendChild(this.root);
     this.base = this.root.querySelector(".joy-base")!;
     this.knob = this.root.querySelector(".joy-knob")!;
     this.btnA = this.root.querySelector(".tbtn-a")!;
     this.btnB = this.root.querySelector(".tbtn-b")!;
+    this.btnC = this.root.querySelector(".tbtn-c")!;
+    this.btnC.addEventListener("pointerdown", (e) => { e.preventDefault(); this.onShop(); });
 
     window.addEventListener("keydown", (e) => {
       if (e.repeat) { if (this.isGameKey(e.code)) e.preventDefault(); return; }
       if (this.isGameKey(e.code)) e.preventDefault();
       this.keys.add(e.code);
-      if (e.code === "Space" || e.code === "KeyJ" || e.code === "Digit1") this.aQueued = true;
-      if (e.code === "ShiftLeft" || e.code === "ShiftRight" || e.code === "KeyK" || e.code === "Digit2") this.bQueued = true;
+      if (e.code === "Space" || e.code === "KeyJ" || (e.code === "Digit1" && this.digitsAsActions)) this.aQueued = true;
+      if (e.code === "ShiftLeft" || e.code === "ShiftRight" || e.code === "KeyK" || (e.code === "Digit2" && this.digitsAsActions)) this.bQueued = true;
       if (e.code === "Escape" || e.code === "KeyP") this.onPause();
       if (e.code === "KeyR") this.onRestart();
       this.onKey(e.code);
@@ -76,6 +83,13 @@ export class Input {
     if (lb.textContent !== b) lb.textContent = b;
     this.btnB.classList.toggle("off", !bReady);
     this.btnA.classList.toggle("off", !aReady);
+  }
+
+  /** Mine Wars shop button: hidden in other modes; dimmed when not in base. */
+  setShopButton(visible: boolean, enabled = true, open = false) {
+    this.btnC.hidden = !visible;
+    this.btnC.classList.toggle("off", !enabled);
+    this.btnC.classList.toggle("open", open);
   }
 
   setVisible(v: boolean) { this.root.style.display = v ? "" : "none"; if (!v) this.releaseJoy(); }
@@ -150,8 +164,9 @@ export class Input {
       }
       mx = dx; my = dy;
     }
-    const a = k.has("Space") || k.has("KeyJ") || k.has("Digit1") || this.aTouch || this.aQueued;
-    const b = k.has("ShiftLeft") || k.has("ShiftRight") || k.has("KeyK") || k.has("Digit2") || this.bTouch || this.bQueued;
+    const dg = this.digitsAsActions;
+    const a = k.has("Space") || k.has("KeyJ") || (dg && k.has("Digit1")) || this.aTouch || this.aQueued;
+    const b = k.has("ShiftLeft") || k.has("ShiftRight") || k.has("KeyK") || (dg && k.has("Digit2")) || this.bTouch || this.bQueued;
     this.aQueued = this.bQueued = false;
     return { mx, my, a, b };
   }

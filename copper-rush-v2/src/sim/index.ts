@@ -4,26 +4,30 @@
 import { ClassicSim, type ClassicConfig } from "./modes/classic";
 import { DeepDiveSim, type DeepConfig } from "./modes/deepdive";
 import { RoyaleSim, type RoyaleConfig } from "./modes/royale";
+import { MineWarsSim, type MineWarsConfig } from "./modes/minewars";
 import { quantizeInput, type PlayerInput } from "./core/types";
+import type { ShopItem } from "./tuning";
 
 export * from "./core/types";
 export * from "./core/rng";
 export * from "./tuning";
-export { ClassicSim, DeepDiveSim, RoyaleSim };
-export type { ClassicConfig, DeepConfig, RoyaleConfig };
+export { ClassicSim, DeepDiveSim, RoyaleSim, MineWarsSim };
+export type { ClassicConfig, DeepConfig, RoyaleConfig, MineWarsConfig };
 
-export type AnySim = ClassicSim | DeepDiveSim | RoyaleSim;
+export type AnySim = ClassicSim | DeepDiveSim | RoyaleSim | MineWarsSim;
 
 export type ModeConfig =
   | ({ mode: "classic" } & ClassicConfig)
   | ({ mode: "deep" } & DeepConfig)
-  | ({ mode: "royale" } & RoyaleConfig);
+  | ({ mode: "royale" } & RoyaleConfig)
+  | ({ mode: "minewars" } & MineWarsConfig);
 
 export function createSim(cfg: ModeConfig): AnySim {
   switch (cfg.mode) {
     case "classic": return new ClassicSim(cfg);
     case "deep": return new DeepDiveSim(cfg);
     case "royale": return new RoyaleSim(cfg);
+    case "minewars": return new MineWarsSim(cfg);
   }
 }
 
@@ -34,7 +38,7 @@ export function createSim(cfg: ModeConfig): AnySim {
 export interface ReplayLog {
   config: ModeConfig;
   inputs: PlayerInput[]; // one per tick (single local player)
-  commands: { tick: number; cmd: "upgrade"; arg: number }[];
+  commands: ({ tick: number; cmd: "upgrade"; arg: number } | { tick: number; cmd: "buy"; arg: ShopItem })[];
 }
 
 export function replay(log: ReplayLog): AnySim {
@@ -44,6 +48,7 @@ export function replay(log: ReplayLog): AnySim {
     while (c < log.commands.length && log.commands[c].tick === t) {
       const cmd = log.commands[c++];
       if (cmd.cmd === "upgrade" && sim instanceof DeepDiveSim) sim.chooseUpgrade(cmd.arg);
+      if (cmd.cmd === "buy" && sim instanceof MineWarsSim) sim.buy(0, cmd.arg);
     }
     sim.step([quantizeInput(log.inputs[t])]);
   }

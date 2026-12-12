@@ -1,0 +1,27 @@
+// Quick Mine Wars visual check: node scripts/look-mw.mjs <outdir> [w h dpr]
+import { chromium } from "@playwright/test";
+const out = process.argv[2], w = +(process.argv[3] || 1280), h = +(process.argv[4] || 720), dpr = +(process.argv[5] || 1);
+const browser = await chromium.launch({ args: ["--use-gl=angle", "--enable-unsafe-swiftshader"] });
+const page = await browser.newPage({ viewport: { width: w, height: h }, deviceScaleFactor: dpr, hasTouch: dpr > 1, isMobile: dpr > 1 });
+const errs = [];
+page.on("console", (m) => { if (m.type() === "error" || m.type() === "warning") errs.push(m.type() + ": " + m.text()); });
+page.on("pageerror", (e) => errs.push("pageerror: " + e.message));
+await page.goto("http://localhost:5201/?seed=4242");
+await page.waitForFunction(() => window.__CR, null, { timeout: 30000 });
+await page.waitForTimeout(1500);
+await page.screenshot({ path: `${out}/menu.png` });
+await page.evaluate(() => window.__CR.profPick());
+await page.waitForTimeout(500);
+await page.screenshot({ path: `${out}/prof.png` });
+await page.evaluate(() => window.__CR.startMineWars("hauler", 4242));
+await page.evaluate(() => window.__CR.autopilot(true));
+await page.waitForTimeout(2500);
+await page.screenshot({ path: `${out}/start.png` });
+await page.evaluate(() => window.__CR.speed(6));
+await page.waitForTimeout(12000);
+await page.evaluate(() => window.__CR.speed(1));
+await page.waitForTimeout(800);
+await page.screenshot({ path: `${out}/mid.png` });
+console.log(JSON.stringify(await page.evaluate(() => [window.__CR.state(), window.__CR.perf()])));
+console.log("errors:", errs.length ? errs.join("\n") : "none");
+await browser.close();

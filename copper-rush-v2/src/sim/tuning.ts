@@ -206,3 +206,81 @@ export const ROYALE = {
 
 export type AbilityId = "dash" | "bomb" | "magnet" | "shield" | "freeze";
 export const ABILITY_IDS: AbilityId[] = ["dash", "bomb", "magnet", "shield", "freeze"];
+
+// ---------------------------------------------------------------------------
+// Mine Wars — 3 v 3 team PvP. Every number of the mode lives here.
+// Copper is a FIXED pot: nothing in this mode creates or destroys copper
+// (see MineWarsSim.ledger()). Multipliers (Frenzy, cooperation vein) make a
+// vein release its reserve FASTER — they never add copper to the map.
+// ---------------------------------------------------------------------------
+export type Profession = "sapper" | "hauler" | "guard" | "prospector";
+export const PROFESSIONS: Profession[] = ["sapper", "hauler", "guard", "prospector"];
+export type BotRole = "farmer" | "raider" | "guard";
+export type BotDifficulty = "easy" | "normal" | "hard";
+export type ShopItem = "pick" | "cart" | "turret" | "hire";
+export const SHOP_ITEMS: ShopItem[] = ["pick", "cart", "turret", "hire"];
+
+export const MINE_WARS = {
+  teamSize: 3,
+  matchSeconds: 720,
+  frenzySeconds: 90,
+  frenzyMult: 2,
+  mapW: 64,
+  mapH: 40,
+  /** the match pot: copper on the map at start, never more, never less */
+  totalCopper: 6000,
+  /** share of the pot per vein kind (per vein); reserves are scaled to totalCopper */
+  veinWeights: { big: 800, coop: 1000, small: 170, hidden: 140, starter: 200 },
+  /** seconds of digging per chunk, copper per chunk (before multipliers) */
+  veinChunkTime: 1.15,
+  veinChunk: 3,
+  /** one pick swing adds this many seconds of vein digging */
+  veinSwingDig: 0.45,
+  coopMult: 3,
+  coopMinMiners: 2,
+  /** a miner counts as "digging this vein" for this long after the last dig tick */
+  coopWindow: 0.35,
+
+  capacity: 100,
+  haulerCapacity: 200,
+  heavyFrac: 0.7, // above this share of capacity the miner is slowed
+  heavySpeed: 0.8,
+
+  smelterRadius: 1.6,
+  depositPerSec: 45,
+  /** base rectangle size (tiles), measured from the map edge */
+  baseW: 9,
+  baseH: 14,
+
+  hp: 100,
+  guardHp: 140,
+  hitDamage: 20,
+  pickDamagePerLevel: 5,
+  swingCooldown: 0.6,
+  hitKnockback: 2.4,
+  respawnSeconds: 6,
+  spawnShield: 2,
+  wantedStreak: 3,
+  visionRadius: 8.5,
+
+  abilities: {
+    sapper: { cooldown: 12, fuse: 1.5, radius: 2, damage: 40, throwRange: 4 },
+    hauler: { cooldown: 10, duration: 3, speedMul: 1.6 },
+    guard: { cooldown: 15, duration: 4, radius: 3, damageTaken: 0.5 },
+    prospector: { cooldown: 12, duration: 5, radius: 10, digMul: 1.25 },
+  },
+
+  shop: {
+    pick: { costs: [60, 90], digPerLevel: 0.25 },
+    cart: { cost: 120, load: 150, hp: 80, speed: 2.3, digMul: 1.0, maxPerPlayer: 1 },
+    turret: { cost: 100, range: 5, dps: 10, fireEvery: 0.5, hp: 300 },
+    hire: { cost: 90, hp: 40, carry: 30, speed: 3.2, digMul: 0.6, maxPerPlayer: 2 },
+  },
+
+  bots: {
+    // reaction: chance per tick to act on a combat opportunity; plan: ticks between re-plans
+    easy: { reaction: 0.05, plan: 24, depositFrac: 0.55, aggression: 0.35 },
+    normal: { reaction: 0.12, plan: 16, depositFrac: 0.65, aggression: 0.6 },
+    hard: { reaction: 0.22, plan: 10, depositFrac: 0.75, aggression: 0.85 },
+  },
+};

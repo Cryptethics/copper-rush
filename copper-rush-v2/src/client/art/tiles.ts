@@ -49,6 +49,11 @@ export const THEMES: Record<string, Theme> = {
     soft: "#4c5a3c", softFace: "#283020", hard: "#4f5a58", hardFace: "#262d2c", bedrock: "#0b120e",
     ore: "#e3843a", oreHi: "#ffd391", risk: "#7a2418", ambient: 0x050a07, fogExplored: 0,
   },
+  minewars: {
+    name: "minewars", floor: "#2b2420", floor2: "#262019", pebble: "#3c3129",
+    soft: "#7d5836", softFace: "#462e1a", hard: "#5a5966", hardFace: "#2d2c36", bedrock: "#141018",
+    ore: "#e8873b", oreHi: "#ffd896", risk: "#7a2418", ambient: 0x1c1c2c, fogExplored: 0,
+  },
   royale: {
     name: "royale", floor: "#2d2622", floor2: "#28221e", pebble: "#3e342c",
     soft: "#86603a", softFace: "#4a311c", hard: "#5e5d6a", hardFace: "#302f39", bedrock: "#17121a",
@@ -58,8 +63,18 @@ export const THEMES: Record<string, Theme> = {
 
 const isWall = (k: number) => k !== T.Floor;
 
+/**
+ * Optional per-tile extras (Mine Wars): `hide` paints a vein as plain soft rock
+ * (hidden veins the viewer doesn't know), `vein` = 1 normal / 2 cooperation /
+ * 3 hidden-but-known, `team` = 1/2 tints the floor of that team's base.
+ */
+export interface TileExtra { hide?: Uint8Array; vein?: Uint8Array; team?: Uint8Array; teamColors?: string[] }
+let extra: TileExtra | null = null;
+export function setTileExtra(e: TileExtra | null) { extra = e; }
+
 export function paintTile(ctx: Ctx, g: Grid, x: number, y: number, th: Theme, oreGlow = false) {
-  const k = g.tiles[y * g.w + x];
+  let k = g.tiles[y * g.w + x];
+  if (k === T.Vein && extra?.hide?.[y * g.w + x]) k = T.Soft;
   const ox = x * TS, oy = y * TS;
   const below = y + 1 < g.h ? g.tiles[(y + 1) * g.w + x] : T.Bedrock;
   const faceH = !isWall(below) ? 5 : 0; // front face visible when floor below
@@ -73,6 +88,7 @@ export function paintTile(ctx: Ctx, g: Grid, x: number, y: number, th: Theme, or
     case T.Soft: case T.Ore: top = th.soft; face = th.softFace; break;
     case T.Hard: top = th.hard; face = th.hardFace; break;
     case T.Valve: top = "#5a6470"; face = "#2c3238"; break;
+    case T.Vein: top = "#4a3a34"; face = "#2a1e1a"; break;
     default: top = th.bedrock; face = shade(th.bedrock, -0.3);
   }
   const topH = TS - faceH;
@@ -105,6 +121,7 @@ export function paintTile(ctx: Ctx, g: Grid, x: number, y: number, th: Theme, or
   }
   if (k === T.Ore) paintOre(ctx, x, y, ox, oy, topH, th, oreGlow);
   if (k === T.Valve) paintValve(ctx, ox, oy, topH);
+  if (k === T.Vein) paintVein(ctx, x, y, ox, oy, topH, extra?.vein?.[y * g.w + x] ?? 1);
 
   // rim: highlight where open floor touches the top face
   const up = y > 0 ? g.tiles[(y - 1) * g.w + x] : T.Bedrock;
@@ -123,6 +140,10 @@ export function paintTile(ctx: Ctx, g: Grid, x: number, y: number, th: Theme, or
       if (j > 0 && (i + Math.floor(hash2(x, y, 8) * 5)) % 5 === 0) c = shade(face, -0.15); // vertical strata
       px(ctx, ox + i, oy + topH + j, c);
     }
+    if (k === T.Vein) {
+      px(ctx, ox + 3, oy + topH + 1, "#e88a3a", 3, 2); px(ctx, ox + 9, oy + topH + 2, "#ffb36a", 2, 2);
+      px(ctx, ox + 12, oy + topH + 1, "#4fd6b0", 1, 1);
+    }
     if (k === T.Ore) {
       px(ctx, ox + 4, oy + topH + 2, th.ore, 2, 2);
       px(ctx, ox + 10, oy + topH + 1, th.ore, 2, 1);
@@ -140,6 +161,30 @@ function paintOre(ctx: Ctx, x: number, y: number, ox: number, oy: number, topH: 
     px(ctx, cx, cy, th.oreHi, 1, 1);
     if (glow) px(ctx, cx + 1, cy + 1, "#fff2c0", 1, 1);
   }
+}
+
+/** Copper vein: big crystals of native copper with green verdigris. kind 2 = cooperation vein (gold glints). */
+function paintVein(ctx: Ctx, x: number, y: number, ox: number, oy: number, topH: number, kind: number) {
+  const hi = kind === 2 ? "#fff0a0" : kind === 3 ? "#e8c8ff" : "#ffe0a8";
+  const mid = kind === 2 ? "#ffc23a" : "#ef8f3c";
+  const dark = kind === 2 ? "#a06a10" : "#8f4a1d";
+  // seams
+  for (let s = 0; s < 3; s++) {
+    const sx = ox + 1 + Math.floor(hash2(x, y, 500 + s) * 8), sy = oy + 2 + Math.floor(hash2(x, y, 510 + s) * Math.max(1, topH - 4));
+    px(ctx, sx, sy, dark, 6, 1); px(ctx, sx + 2, sy + 1, dark, 5, 1);
+  }
+  // crystals
+  const n = 4 + Math.floor(hash2(x, y, 520) * 2);
+  for (let c = 0; c < n; c++) {
+    const cx = ox + 1 + Math.floor(hash2(x, y, 530 + c) * 11);
+    const cy = oy + 1 + Math.floor(hash2(x, y, 540 + c) * Math.max(1, topH - 5));
+    px(ctx, cx, cy + 1, dark, 4, 3);
+    px(ctx, cx, cy, mid, 3, 3);
+    px(ctx, cx, cy, hi, 1, 2);
+    px(ctx, cx + 1, cy, hi, 1, 1);
+  }
+  // verdigris specks (oxidised copper)
+  for (let v = 0; v < 2; v++) px(ctx, ox + 2 + Math.floor(hash2(x, y, 560 + v) * 12), oy + 1 + Math.floor(hash2(x, y, 570 + v) * Math.max(1, topH - 2)), kind === 3 ? "#c08aff" : "#4fd6b0");
 }
 
 function paintValve(ctx: Ctx, ox: number, oy: number, topH: number) {
@@ -164,6 +209,8 @@ function paintFloor(ctx: Ctx, g: Grid, x: number, y: number, th: Theme, ox: numb
     if (n < 0.06) c = shade(c, -0.25);
     else if (n > 0.96) c = th.pebble;
     if (risk) c = mix(c, th.risk, 0.38);
+    const tm = extra?.team?.[i0];
+    if (tm && extra?.teamColors) c = mix(c, extra.teamColors[tm - 1], (Math.floor((ox + i) / 8) + Math.floor((oy + j) / 8)) % 2 ? 0.16 : 0.22);
     px(ctx, ox + i, oy + j, c);
   }
   // pebbles + cracks

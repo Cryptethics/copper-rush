@@ -89,6 +89,8 @@ export interface ArenaWorld {
   dropLifetime: number;
   /** mode hook, called after any diggable tile breaks (dig, swing, bomb) */
   onTileBreak?: (tx: number, ty: number, kind: number, by: number) => void;
+  /** mode hook, called while a miner pushes into a solid, NON-diggable tile (Mine Wars veins) */
+  onPushSolid?: (m: Miner, tileIndex: number) => void;
 }
 
 export function makeMiner(id: number, name: string, x: number, y: number, hp: number, color: number, isBot = false): Miner {
@@ -142,7 +144,7 @@ export function moveMiner(w: ArenaWorld, m: Miner, input: PlayerInput) {
     if (isDiggableKind(k)) {
       m.digTile = res.hitTile;
       digAt(w, res.hitTile % w.grid.w, (res.hitTile / w.grid.w) | 0, DT * m.digMul, m.id);
-    }
+    } else w.onPushSolid?.(m, res.hitTile);
   }
 }
 
@@ -307,9 +309,9 @@ export interface SwingTarget { id: number; x: number; y: number; r: number }
  * diggable tile in front. Returns the target hit, or null.
  */
 export function swing(w: ArenaWorld, m: Miner, targets: SwingTarget[],
-  onBreak?: (tx: number, ty: number, kind: number) => void): SwingTarget | null {
+  onBreak?: (tx: number, ty: number, kind: number) => void, cooldown = MINER.swingCooldown): SwingTarget | null {
   if (w.tick < m.swingCdUntil || isStunned(w, m) || !m.alive) return null;
-  m.swingCdUntil = w.tick + ticks(MINER.swingCooldown);
+  m.swingCdUntil = w.tick + ticks(cooldown);
   m.swingTick = w.tick;
   let best: SwingTarget | null = null, bestD = Infinity;
   for (const t of targets) {

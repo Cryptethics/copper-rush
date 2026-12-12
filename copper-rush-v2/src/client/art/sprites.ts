@@ -339,6 +339,9 @@ const ICONS: Record<string, IconFn> = {
   bank: (x) => { x.drawImage(bankCanvas(), 0, 0, 28, 26, 0, 1, 12, 11); },
 };
 
+/** Modes can add their own icons (Mine Wars professions, shop items...). */
+export function registerIcon(id: string, fn: IconFn) { ICONS[id] = fn; }
+
 export function iconCanvas(id: string, scale = 1): HTMLCanvasElement {
   const [c, ctx] = makeCanvas(12 * scale, 12 * scale);
   const [base, bctx] = makeCanvas(12, 12);

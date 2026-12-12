@@ -1,12 +1,16 @@
 import { describe, it, expect } from "vitest";
-import { readFileSync } from "node:fs";
+import { readFileSync, existsSync } from "node:fs";
 import vm from "node:vm";
 import { ClassicSim, CLASSIC_MAPS, CLASSIC_ROTATION, mutatorForDate } from "../src/sim/modes/classic";
 import { classicGhostRatio, classicComboMult, CLASSIC, CLASSIC_DIAMONDS, CLASSIC_MUTATORS } from "../src/sim/tuning";
 import { T } from "../src/sim/core/types";
 
 // Parity: load the ORIGINAL functions straight out of copper-beta.html.
-const html = readFileSync(new URL("../../copper-beta.html", import.meta.url), "utf8");
+// Falls back to the verbatim excerpt in tests/fixtures on branches without the original game.
+const origUrl = new URL("../../copper-beta.html", import.meta.url);
+const html = existsSync(origUrl)
+  ? readFileSync(origUrl, "utf8")
+  : readFileSync(new URL("./fixtures/copper-beta-excerpt.js", import.meta.url), "utf8") + "\n// Verify: 0.4945";
 function extractFn(name: string): string {
   const start = html.indexOf(`function ${name}(`);
   if (start < 0) throw new Error("missing " + name);

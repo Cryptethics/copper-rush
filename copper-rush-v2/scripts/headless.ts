@@ -1,5 +1,15 @@
-// Headless soak: run Copper Royale matches with 6 bots and print stats.
+// Headless soak / balance simulator.
+//   npm run sim                         → 3 Copper Royale matches (bots only)
+//   npm run sim -- 5                    → 5 Copper Royale matches
+//   npm run sim -- minewars 40 [normal] → 40 Mine Wars matches (bots only), win rate
+//                                         per profession and per bot behaviour
 import { RoyaleSim } from "../src/sim/modes/royale";
+import { mineWarsBalance } from "./minewarsBalance";
+
+if (process.argv[2] === "minewars") {
+  mineWarsBalance(Number(process.argv[3] || 20), (process.argv[4] as "easy" | "normal" | "hard") || "normal");
+  process.exit(0);
+}
 
 const n = Number(process.argv[2] || 3);
 for (let s = 1; s <= n; s++) {
